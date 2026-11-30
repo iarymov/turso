@@ -1,0 +1,53 @@
+@database :memory:
+@skip-file-if mvcc "mvcc has slightly different cursor ids, so skipping it for now"
+
+setup schema {
+    CREATE TABLE t(id INTEGER PRIMARY KEY, b INT, c TEXT);
+    CREATE TABLE t2(id INTEGER PRIMARY KEY, v INT);
+    CREATE VIEW sorted_t AS SELECT c, b FROM t ORDER BY c;
+}
+
+@setup schema
+snapshot outer-order-by-drops-inner {
+    SELECT s.c FROM (SELECT c, b FROM t ORDER BY c) s ORDER BY s.c DESC;
+}
+
+@setup schema
+snapshot join-drops-inner {
+    SELECT s.c, t2.v FROM (SELECT c FROM t ORDER BY c) s, t2;
+}
+
+@setup schema
+snapshot nested-drops-both-inner {
+    SELECT x.c FROM (SELECT s.c FROM (SELECT c FROM t ORDER BY c) s ORDER BY s.c) x ORDER BY x.c DESC;
+}
+
+@setup schema
+snapshot view-in-join-drops-inner {
+    SELECT sorted_t.c, t2.v FROM sorted_t, t2;
+}
+
+@setup schema
+snapshot count-over-join-drops-inner {
+    SELECT count(*) FROM (SELECT c FROM t ORDER BY c) s, t2;
+}
+
+@setup schema
+snapshot single-table-no-outer-order-keeps-inner {
+    SELECT s.c FROM (SELECT c FROM t ORDER BY c) s;
+}
+
+@setup schema
+snapshot inner-limit-keeps-inner {
+    SELECT s.c FROM (SELECT c FROM t ORDER BY c LIMIT 10) s ORDER BY s.c DESC;
+}
+
+@setup schema
+snapshot outer-group-concat-keeps-inner {
+    SELECT group_concat(s.c) FROM (SELECT c FROM t ORDER BY c) s, t2;
+}
+
+@setup schema
+snapshot cte-keeps-inner {
+    WITH w AS (SELECT c FROM t ORDER BY c) SELECT w.c, t2.v FROM w, t2;
+}

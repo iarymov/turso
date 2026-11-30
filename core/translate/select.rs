@@ -9,6 +9,7 @@ use crate::ast::ResultColumn;
 use crate::ast::SortOrder;
 use crate::ast::{self, CompoundSelect, Expr};
 use crate::dialect::SortTermMatching;
+use crate::function::AggFunc;
 use crate::schema::{Column, Table};
 use crate::security::policy::Command;
 use crate::stack::trace_stack;
@@ -1130,8 +1131,42 @@ fn finish_select_plan(
         validate_expr_correct_column_counts(&plan)?;
     }
 
+    drop_pointless_subquery_order_by(&mut plan);
+
     // Return the unoptimized query plan
     Ok(Box::new(plan))
+}
+
+fn drop_pointless_subquery_order_by(plan: &mut SelectPlan) {
+    let outer_needs_inner_order = plan.window.is_some()
+        || plan.aggregates.iter().any(|agg| {
+            !matches!(
+                agg.func,
+                AggFunc::Count | AggFunc::Count0 | AggFunc::Min | AggFunc::Max
+            )
+        });
+    let outer_ignores_inner_order =
+        !plan.order_by.is_empty() || plan.table_references.joined_tables().len() > 1;
+    if outer_needs_inner_order || !outer_ignores_inner_order {
+        return;
+    }
+    for table in plan.table_references.joined_tables_mut() {
+        let Table::FromClauseSubquery(subquery) = &mut table.table else {
+            continue;
+        };
+        if subquery.cte.is_some() {
+            continue;
+        }
+        let Plan::Select(inner) = subquery.plan.as_ref() else {
+            continue;
+        };
+        if inner.limit.is_some() || matches!(inner.distinctness, Distinctness::DistinctOn { .. }) {
+            continue;
+        }
+        if let Plan::Select(inner) = Arc::make_mut(subquery).plan.as_mut() {
+            inner.order_by.clear();
+        }
+    }
 }
 
 /// Plans a VALUES clause. This function is not inlined, so that its large

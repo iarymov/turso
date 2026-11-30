@@ -1,0 +1,101 @@
+@database :memory:
+
+setup schema {
+    CREATE TABLE t(id INTEGER PRIMARY KEY, b INT, c TEXT);
+    INSERT INTO t VALUES (1, 1, 'b'), (2, 2, 'c'), (3, 1, 'a'), (4, 3, 'd');
+    CREATE TABLE one(v INT);
+    INSERT INTO one VALUES (7);
+    CREATE VIEW sorted_t AS SELECT c FROM t ORDER BY c DESC;
+}
+
+@setup schema
+test outer-order-by-decides-order {
+    SELECT group_concat(c, ',') FROM (SELECT c FROM (SELECT c FROM t ORDER BY b, c) s ORDER BY s.c DESC);
+}
+expect {
+    d,c,b,a
+}
+
+@setup schema
+test join-with-dropped-order-by-keeps-all-rows {
+    SELECT s.c, one.v FROM (SELECT c FROM t ORDER BY c DESC) s, one ORDER BY s.c;
+}
+expect {
+    a|7
+    b|7
+    c|7
+    d|7
+}
+
+@setup schema
+test view-in-join-keeps-all-rows {
+    SELECT sorted_t.c, one.v FROM sorted_t, one ORDER BY sorted_t.c;
+}
+expect {
+    a|7
+    b|7
+    c|7
+    d|7
+}
+
+@setup schema
+test count-over-join {
+    SELECT count(*) FROM (SELECT c FROM t ORDER BY c) s, one;
+}
+expect {
+    4
+}
+
+@setup schema
+test inner-limit-picks-rows-by-inner-order {
+    SELECT s.c FROM (SELECT c FROM t ORDER BY c DESC LIMIT 2) s ORDER BY s.c;
+}
+expect {
+    c
+    d
+}
+
+@setup schema
+test outer-group-concat-uses-inner-order {
+    SELECT group_concat(s.c, ',') FROM (SELECT c FROM t ORDER BY c DESC) s, one;
+}
+expect {
+    d,c,b,a
+}
+
+@setup schema
+test outer-group-concat-with-order-by-uses-inner-order {
+    SELECT group_concat(s.c, ',') FROM (SELECT c FROM t ORDER BY c DESC) s ORDER BY 1;
+}
+expect {
+    d,c,b,a
+}
+
+@setup schema
+test inner-window-uses-inner-order {
+    SELECT s.c, s.r FROM (SELECT c, row_number() OVER (ORDER BY c) AS r FROM t ORDER BY c DESC) s ORDER BY s.c;
+}
+expect {
+    a|1
+    b|2
+    c|3
+    d|4
+}
+
+@setup schema
+test inner-distinct-on-uses-inner-order {
+    SELECT s.b, s.c FROM (SELECT DISTINCT ON (b) b, c FROM t ORDER BY b, c DESC) s ORDER BY s.b;
+}
+expect {
+    1|b
+    2|c
+    3|d
+}
+
+@setup schema
+test cte-keeps-inner-order {
+    WITH w AS (SELECT c FROM t ORDER BY c DESC) SELECT group_concat(c, ',') FROM w, one;
+}
+expect {
+    d,c,b,a
+}

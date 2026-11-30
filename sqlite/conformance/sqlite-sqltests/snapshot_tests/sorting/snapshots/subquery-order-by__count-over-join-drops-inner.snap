@@ -1,0 +1,41 @@
+---
+source: subquery-order-by.sqltest
+expression: SELECT count(*) FROM (SELECT c FROM t ORDER BY c) s, t2;
+info:
+  statement_type: SELECT
+  tables:
+  - t
+  setup_blocks:
+  - schema
+  database: ':memory:'
+---
+QUERY PLAN
+|--SCAN s
+|  `--SCAN t
+`--SCAN t2
+
+BYTECODE
+addr  opcode         p1  p2  p3  p4          p5  comment
+   0  Init            0  20   0               0  Start at 20
+   1  InitCoroutine   1   8   2               0
+   2  OpenRead        0   2   0  k(3,B,B,B)   0  table=t, root=2, iDb=0
+   3  Rewind          0   7   0               0  Rewind table t
+   4    Column        0   2   2               0  r[2]=t.c
+   5    Yield         1   0   0               0
+   6  Next            0   4   0               1
+   7  EndCoroutine    1   0   0               0
+   8  Null            0   4   0               0  r[4]=NULL
+   9  OpenRead        1   3   0  k(2,B,B)     0  table=t2, root=3, iDb=0
+  10  InitCoroutine   1   0   2               0
+  11    Yield         1  16   0               0
+  12    Rewind        1  15   0               0  Rewind table t2
+  13      AggStep     0   5   4  count        0  accum=r[4] step(r[5])
+  14    Next          1  13   0               1
+  15  Goto            0  11   0               0
+  16  AggFinal        0   4   0  count        0  accum=r[4]
+  17  Copy            4   3   0               0  r[3]=r[4]
+  18  ResultRow       3   1   0               0  output=r[3]
+  19  Halt            0   0   0               0
+  20  Transaction     0   1   3               0  iDb=0 tx_mode=Read
+  21  Integer         1   5   0               0  r[5]=1
+  22  Goto            0   1   0               0
