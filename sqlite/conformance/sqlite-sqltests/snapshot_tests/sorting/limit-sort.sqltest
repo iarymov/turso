@@ -1,0 +1,73 @@
+# Heap-sort or plain sorter for ORDER BY with LIMIT, chosen from the estimated row count
+
+@database :memory:
+@skip-file-if mvcc "mvcc has slightly different cursor ids, so skipping it for now"
+
+setup analyzed_rows {
+    CREATE TABLE t(id INTEGER PRIMARY KEY, a INT, b INT, c TEXT);
+    WITH RECURSIVE s(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM s WHERE n < 200)
+    INSERT INTO t SELECT n, (n * 37) % 200, n % 5, 'x' || n FROM s;
+    ANALYZE;
+}
+
+setup unanalyzed_rows {
+    CREATE TABLE t(id INTEGER PRIMARY KEY, a INT, b INT, c TEXT);
+    INSERT INTO t VALUES (1, 1, 1, 'x');
+}
+
+# 5 percent of 200 rows is 10, so a limit of 10 keeps the heap
+@setup analyzed_rows
+snapshot limit-at-threshold-heap {
+    SELECT a, c FROM t ORDER BY a + 0 LIMIT 10;
+}
+
+@setup analyzed_rows
+snapshot limit-over-threshold-sorter {
+    SELECT a, c FROM t ORDER BY a + 0 LIMIT 11;
+}
+
+@setup analyzed_rows
+snapshot limit-offset-at-threshold-heap {
+    SELECT a, c FROM t ORDER BY a + 0 LIMIT 5 OFFSET 5;
+}
+
+@setup analyzed_rows
+snapshot limit-offset-over-threshold-sorter {
+    SELECT a, c FROM t ORDER BY a + 0 LIMIT 5 OFFSET 6;
+}
+
+@setup analyzed_rows
+snapshot limit-negative-offset-sorter {
+    SELECT a, c FROM t ORDER BY a + 0 LIMIT 12 OFFSET -5;
+}
+
+@setup analyzed_rows
+snapshot limit-float-over-threshold-sorter {
+    SELECT a, c FROM t ORDER BY a + 0 LIMIT 11.0;
+}
+
+@setup analyzed_rows
+snapshot limit-negative-sorter {
+    SELECT a, c FROM t ORDER BY a + 0 LIMIT -1;
+}
+
+@setup analyzed_rows
+snapshot limit-expression-heap {
+    SELECT a, c FROM t ORDER BY a + 0 LIMIT 5 + 6;
+}
+
+@setup analyzed_rows
+snapshot limit-offset-expression-heap {
+    SELECT a, c FROM t ORDER BY a + 0 LIMIT 5 OFFSET 3 + 3;
+}
+
+# without statistics the row count is assumed to be 1000000, so 50000 is the threshold
+@setup unanalyzed_rows
+snapshot limit-no-statistics-small-heap {
+    SELECT a, c FROM t ORDER BY a + 0 LIMIT 50000;
+}
+
+@setup unanalyzed_rows
+snapshot limit-no-statistics-large-sorter {
+    SELECT a, c FROM t ORDER BY a + 0 LIMIT 50001;
+}

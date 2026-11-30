@@ -1,3 +1,4 @@
+use crate::numeric::Numeric;
 use crate::translate::expr_context::ExprContext;
 use crate::{alloc::TursoVecExt, sync::Arc};
 
@@ -85,6 +86,31 @@ pub struct SortMetadata {
 }
 pub struct EmitOrderBy;
 
+const HEAP_SORT_MAX_ROW_SHARE: f64 = 0.05;
+
+fn literal_as_f64(expr: &ast::Expr) -> Option<f64> {
+    match crate::util::parse_signed_number(expr).ok()? {
+        crate::types::Value::Numeric(Numeric::Integer(v)) => Some(v as f64),
+        crate::types::Value::Numeric(Numeric::Float(v)) => Some(v.into()),
+        _ => None,
+    }
+}
+
+pub fn limit_favors_heap_sort(plan: &SelectPlan) -> bool {
+    let Some(limit) = plan.limit.as_deref().and_then(literal_as_f64) else {
+        return true;
+    };
+    let rows = plan.rows_before_limit.unwrap_or(f64::INFINITY);
+    let offset = match plan.offset.as_deref() {
+        None => 0.0,
+        Some(offset) => match literal_as_f64(offset) {
+            Some(offset) => offset.max(0.0),
+            None => return true,
+        },
+    };
+    limit >= 0.0 && limit + offset <= rows * HEAP_SORT_MAX_ROW_SHARE
+}
+
 impl EmitOrderBy {
     /// Initialize resources needed for ORDER BY processing
     #[allow(clippy::too_many_arguments)]
@@ -97,6 +123,7 @@ impl EmitOrderBy {
         has_group_by: bool,
         has_distinct: bool,
         has_limit: bool,
+        heap_sort_pays_off: bool,
         aggregates: &[Aggregate],
     ) -> Result<()> {
         for (expr, _, _) in order_by.iter() {
@@ -118,12 +145,11 @@ impl EmitOrderBy {
             .all(|(e, _, _)| is_orderby_agg_or_const(&t_ctx.resolver, e, aggregates));
 
         let has_explicit_nulls = order_by.iter().any(|(_, _, nulls)| nulls.is_some());
-        // The LIMIT counter is set up after this function runs (see `emit_query`), so the
-        // choice depends on whether the query has a LIMIT, not on `t_ctx.limit_ctx`.
-        let use_heap_sort = !has_distinct && !has_group_by && has_limit && !has_explicit_nulls;
+        let heap_sort_allowed = !has_distinct && !has_group_by && has_limit && !has_explicit_nulls;
+        let use_heap_sort = heap_sort_allowed && heap_sort_pays_off;
 
-        // only emit sequence column if (we have GROUP BY and ORDER BY is not only aggregates or constants) OR (we decided to use heap-sort)
-        let has_sequence = (has_group_by && !only_aggs) || use_heap_sort;
+        // Without the sequence column same keys trade places after a disk spill
+        let has_sequence = (has_group_by && !only_aggs) || heap_sort_allowed;
 
         let remappings =
             order_by_deduplicate_result_columns(order_by, result_columns, has_sequence)?;

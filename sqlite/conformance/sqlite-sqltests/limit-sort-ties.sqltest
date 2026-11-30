@@ -1,0 +1,18 @@
+@database :memory:
+
+setup big_ties_table {
+    CREATE TABLE t(id INTEGER PRIMARY KEY, b INT, c TEXT);
+    WITH RECURSIVE s(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM s WHERE n < 60000)
+    INSERT INTO t SELECT n, n % 3, 'padding-text-padding-text-padding-text-padding-text-' || n FROM s;
+    ANALYZE;
+}
+
+# 60000 rows do not fit in the sorter buffer, so it writes to disk
+@setup big_ties_table
+@cross-check-integrity
+test limit-ties-sorter-spills-to-disk {
+    SELECT group_concat(x) FROM (SELECT -id AS x, c FROM t ORDER BY b LIMIT 20 OFFSET 9150);
+}
+expect {
+    -27453,-27456,-27459,-27462,-27465,-27468,-27471,-27474,-27477,-27480,-27483,-27486,-27489,-27492,-27495,-27498,-27501,-27504,-27507,-27510
+}

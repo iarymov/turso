@@ -1253,6 +1253,7 @@ fn find_select_plan_form(
 #[inline(never)]
 fn simplify_select_plan_form(plan: &mut SelectPlan, resolver: &Resolver) -> Result<()> {
     plan.estimated_output_rows = None;
+    plan.rows_before_limit = None;
     plan.estimated_cost = None;
 
     if distinct_is_redundant(plan, resolver)? {
@@ -1395,6 +1396,7 @@ fn choose_select_table_plan(
             }
         }
         plan.estimated_output_rows = Some(rows);
+        plan.rows_before_limit = Some(rows_before_limit);
     }
 
     plan_correlated_subqueries(plan, resolver, &subquery_calls, cache, save_subquery_plans)?;
@@ -1957,6 +1959,7 @@ fn build_update_write_set_plan(
         window: None,
         input_cardinality_hint: None,
         estimated_output_rows: None,
+        rows_before_limit: None,
         estimated_cost: None,
         // For regular UPDATEs, only WHERE-clause subqueries move into the ephemeral plan.
         // For UPDATE ... FROM, SET expressions become part of the ephemeral SELECT payload,

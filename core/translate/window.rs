@@ -305,6 +305,7 @@ fn split_window_layer(
         non_from_clause_subqueries: vec![],
         input_cardinality_hint: None,
         estimated_output_rows: None,
+        rows_before_limit: None,
         estimated_cost: None,
         simple_aggregate: None,
     });

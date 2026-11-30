@@ -15,7 +15,7 @@ use crate::{
         group_by::{group_by_agg_phase, group_by_emit_row_phase, EmitGroupBy, GroupByRowSource},
         main_loop::{init_distinct, CloseLoop, InitLoop, LoopBodyEmitter, OpenLoop},
         optimizer::{constraints::partial_index, mark_partial_index_predicate_terms_consumed},
-        order_by::EmitOrderBy,
+        order_by::{limit_favors_heap_sort, EmitOrderBy},
         plan::{
             BitSet, DistinctOnRegisters, Distinctness, EphemeralRowidMode, EvalAt,
             IndexMethodQuery, JoinOrderMember, NonFromClauseSubquery, Operation, QueryDestination,
@@ -218,6 +218,7 @@ fn emit_query_loops<'a>(
             has_group_by_exprs,
             plan.distinctness != Distinctness::NonDistinct,
             plan.limit.is_some(),
+            limit_favors_heap_sort(plan),
             &plan.aggregates,
         )?;
     }
@@ -1182,6 +1183,7 @@ fn build_materialized_build_input_plan(
         non_from_clause_subqueries,
         input_cardinality_hint: None,
         estimated_output_rows: None,
+        rows_before_limit: None,
         estimated_cost: None,
         simple_aggregate: None,
     };
